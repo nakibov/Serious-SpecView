@@ -1,0 +1,125 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Source Sans 3", "Segoe UI", sans-serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
+  --color-bg: #14120f;
+  --color-surface: #1e1b17;
+  --color-raised: #2a261f;
+  --color-fg: #f4efe6;
+  --color-muted: #a89f91;
+  --color-line: #3d372e;
+  --color-brass: #e0a15a;
+  --color-brass-ink: #2a1c0c;
+  --color-plot: #f6f1e7;
+  --color-ink: #1c1814;
+  --radius-md: 0.75rem;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    background: var(--color-bg);
+    color: var(--color-fg);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+.panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+}
+
+.panel.is-selected {
+  border-color: var(--color-brass);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  color: var(--color-fg);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--color-brass);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+}
+
+.btn-primary {
+  background: var(--color-brass);
+  border-color: var(--color-brass);
+  color: var(--color-brass-ink);
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.field {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-fg);
+}
+
+.field:focus {
+  outline: 2px solid var(--color-brass);
+  outline-offset: 1px;
+}
+
+.chip {
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+
+.chip-on {
+  border-color: var(--color-brass);
+  color: var(--color-fg);
+}
+
+.stage {
+  overflow: hidden;
+  background: var(--color-bg);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  touch-action: none;
+  user-select: none;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--color-brass);
+}
