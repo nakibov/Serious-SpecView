@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { buildDemo, demoFluxJy } from "./demo.ts";
-import { classifyGap, umToWavenumber, wavenumberToUm } from "./scale.ts";
+import { classifyGap, transformY, umToWavenumber, wavenumberToUm } from "./scale.ts";
+import { parseCoordinate } from "./format.ts";
 import { stitchBands } from "./stitch.ts";
 import { cubeFromArrayBuffer } from "./fits.ts";
 import {
@@ -29,7 +30,7 @@ describe("wcs", () => {
 });
 
 describe("stitch", () => {
-  it("scales only ch2-short by the overlap mean", () => {
+  it("keeps raw ch2-short flux and records the stitch wavelength", () => {
     const waveL = new Float64Array([7.4, 7.5, 7.6]);
     const waveS = new Float64Array([7.5, 7.6, 7.8]);
     const stitched = stitchBands([
@@ -40,10 +41,11 @@ describe("stitch", () => {
     assert.equal(stitched.samples.length, 3);
     assert.equal(stitched.samples[0].wave, 7.4);
     assert.equal(stitched.samples[0].flux, 4);
-    assert.equal(stitched.ch2Scale, 2);
+    assert.equal(stitched.ch2Scale, 1);
     assert.equal(stitched.samples[1].band, "ch2-short");
-    assert.equal(stitched.samples[1].flux, 2);
-    assert.equal(stitched.samples[2].flux, 2);
+    assert.equal(stitched.samples[1].flux, 1);
+    assert.equal(stitched.samples[2].flux, 1);
+    assert.deepEqual(stitched.stitches, [{ wave: 7.5, left: "ch1-long", right: "ch2-short" }]);
   });
 
   it("cuts ch4-long at 28.629 μm", () => {
@@ -74,8 +76,8 @@ describe("stitch", () => {
     );
   });
 
-  it("keeps NaN in the ch2-short overlap mean", () => {
-    const stitched = stitchBands([
+  it("does not scale ch2-short when the overlap contains NaN or zero", () => {
+    const nanJoin = stitchBands([
       {
         band: "ch1-long",
         wave: new Float64Array([7.4, 7.5, 7.6]),
@@ -87,12 +89,10 @@ describe("stitch", () => {
         flux: new Float64Array([1, 1, 3]),
       },
     ]);
-    assert.ok(Number.isNaN(stitched.ch2Scale));
-    assert.ok(Number.isNaN(stitched.samples[1].flux));
-  });
+    assert.equal(nanJoin.ch2Scale, 1);
+    assert.equal(nanJoin.samples[1].flux, 1);
 
-  it("lets a zero overlap mean produce Infinity", () => {
-    const stitched = stitchBands([
+    const zeroJoin = stitchBands([
       {
         band: "ch1-long",
         wave: new Float64Array([7.4, 7.5, 7.6]),
@@ -104,10 +104,11 @@ describe("stitch", () => {
         flux: new Float64Array([0, 0, 3]),
       },
     ]);
-    assert.equal(stitched.ch2Scale, Number.POSITIVE_INFINITY);
+    assert.equal(zeroJoin.ch2Scale, 1);
+    assert.equal(zeroJoin.samples[1].flux, 0);
   });
 
-  it("stitches a selected subset and scales ch2-short only when both joins are present", () => {
+  it("stitches a selected subset without scaling ch2-short", () => {
     const bands = [
       {
         band: "ch1-short" as const,
@@ -131,10 +132,15 @@ describe("stitch", () => {
       },
     ];
     const both = stitchBands(bands.filter((b) => b.band !== "ch4-long"));
-    assert.equal(both.ch2Scale, 2);
+    assert.equal(both.ch2Scale, 1);
+    assert.equal(both.samples.find((s) => s.band === "ch2-short")?.flux, 1);
     assert.deepEqual(
       both.samples.map((s) => s.band),
       ["ch1-short", "ch1-short", "ch1-long", "ch2-short", "ch2-short"],
+    );
+    assert.deepEqual(
+      both.stitches.map((s) => s.wave),
+      [7.4, 7.5],
     );
 
     const noJoin = stitchBands(bands.filter((b) => b.band === "ch2-short" || b.band === "ch4-long"));
@@ -153,8 +159,20 @@ describe("scales", () => {
     assert.ok(Math.abs(wavenumberToUm(2000) - 5) < 1e-9);
     assert.equal(classifyGap(-1, "ln"), "nonpositive");
     assert.equal(classifyGap(0.2, "ln"), null);
-    assert.equal(classifyGap(2, "logit"), "logit");
+    assert.equal(classifyGap(-1, "log"), "nonpositive");
+    assert.equal(classifyGap(0, "log"), "nonpositive");
     assert.equal(classifyGap(Number.NaN, "linear"), "missing");
+    assert.equal(transformY(100, "log"), 2);
+    assert.equal(transformY(0, "log"), null);
+    assert.equal(transformY(-3, "log"), null);
+    assert.ok(Math.abs((transformY(Math.E, "ln") ?? 0) - 1) < 1e-12);
+  });
+
+  it("parses decimal and sexagesimal coordinates", () => {
+    assert.equal(parseCoordinate("303.607896"), 303.607896);
+    assert.equal(parseCoordinate("41,226134"), 41.226134);
+    assert.ok(Math.abs((parseCoordinate("20:14:25.894") ?? 0) - (20 + 14 / 60 + 25.894 / 3600)) < 1e-9);
+    assert.equal(parseCoordinate(""), null);
   });
 });
 
@@ -350,25 +368,27 @@ describe("channels", () => {
       3: false,
       4: false,
     });
-    assert.ok(ch1ch2.ch2Scale !== 1);
+    assert.equal(ch1ch2.ch2Scale, 1);
+    assert.ok(ch1ch2.stitches.length > 0);
     assert.ok(ch1ch2.samples.every((s) => s.band.startsWith("ch1-") || s.band.startsWith("ch2-")));
   });
 });
 
 describe("demo", () => {
-  it("recovers the planted ch2 scale and a positive continuum", () => {
+  it("keeps the unscaled continuum and a ch1/ch2 stitch", () => {
     const demo = buildDemo();
     const stitched = spectrumForAperture(
       demo.cubes,
       demo.apertures[0],
       { 1: true, 2: true, 3: false, 4: false },
     );
-    assert.ok(stitched.ch2Scale > 1.05 && stitched.ch2Scale < 1.3, String(stitched.ch2Scale));
+    assert.equal(stitched.ch2Scale, 1);
     const sample = stitched.samples.reduce((best, s) =>
       Math.abs(s.wave - 5.8) < Math.abs(best.wave - 5.8) ? s : best,
     );
     const model = demoFluxJy(5.8);
     assert.ok(sample.flux > model * 0.45 && sample.flux < model * 1.15, `${sample.flux} vs ${model}`);
+    assert.ok(stitched.stitches.some((mark) => mark.left.startsWith("ch1-") && mark.right.startsWith("ch2-")));
     assert.ok(stitched.samples.some((s) => s.wave > 9.5 && s.wave < 9.9 && s.flux < 0));
   });
 });

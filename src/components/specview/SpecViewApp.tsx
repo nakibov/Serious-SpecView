@@ -11,7 +11,8 @@ import {
   spectrumForAperture,
 } from "@/lib/specview/extract.ts";
 import { loadFitsFiles } from "@/lib/specview/fits.ts";
-import { parseLooseNumber } from "@/lib/specview/format.ts";
+import { parseCoordinate, parseLooseNumber } from "@/lib/specview/format.ts";
+import { APP_VERSION } from "@/lib/specview/version.ts";
 import { umToWavenumber, wavenumberToUm } from "@/lib/specview/scale.ts";
 import { pixelToSky } from "@/lib/specview/wcs.ts";
 import { ApertureCards } from "@/components/specview/ApertureCards.tsx";
@@ -42,6 +43,10 @@ export function SpecViewApp() {
   const [channels, setChannels] = useState<Channels>({ 1: true, 2: true, 3: false, 4: false });
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState<string | null>(null);
+  const [manualRa, setManualRa] = useState("");
+  const [manualDec, setManualDec] = useState("");
+  const [manualDiameter, setManualDiameter] = useState("2");
+  const [manualError, setManualError] = useState<string | null>(null);
   const nextId = useRef(2);
   const folderRef = useRef<HTMLInputElement>(null);
 
@@ -67,6 +72,7 @@ export function SpecViewApp() {
           label: String(index + 1),
           selected: ap.id === selectedId,
           samples: stitched.samples,
+          stitches: stitched.stitches,
           stitchedScale: stitched.ch2Scale,
         };
       }),
@@ -74,10 +80,6 @@ export function SpecViewApp() {
   );
 
   const ch2Scale = plotted.find((item) => item.selected)?.stitchedScale ?? plotted[0]?.stitchedScale ?? 1;
-  const scaleNote =
-    channels[1] && channels[2] && Math.abs(ch2Scale - 1) > 0.002
-      ? `ch2-short × ${ch2Scale.toFixed(4)} по перекрытию с хвостом ch1-long`
-      : null;
 
   const waveMin = cubes.reduce((min, item) => Math.min(min, item.wave[0]), Infinity);
   const waveMax = cubes.reduce(
@@ -189,6 +191,33 @@ export function SpecViewApp() {
     setSelectedId(id);
   }
 
+  function addManualAperture() {
+    const ra = parseCoordinate(manualRa);
+    const dec = parseCoordinate(manualDec);
+    const diameter = parseLooseNumber(manualDiameter);
+    if (ra === null || dec === null || diameter === null || diameter <= 0) {
+      setManualError("Нужны RA, Dec в градусах и диаметр больше нуля.");
+      return;
+    }
+    if (ra < 0 || ra >= 360 || dec < -90 || dec > 90) {
+      setManualError("RA должна быть в [0, 360), Dec — в [−90, 90].");
+      return;
+    }
+    const id = `a${nextId.current++}`;
+    const ap: Aperture = {
+      id,
+      kind: "circle",
+      ra,
+      dec,
+      rOut: diameter / 2,
+      rIn: 0,
+      comment: "",
+    };
+    setApertures((list) => [...list, ap]);
+    setSelectedId(id);
+    setManualError(null);
+  }
+
   const waveLabel = cube
     ? `${sliceWave.toFixed(4)} мкм · ${umToWavenumber(sliceWave).toFixed(1)} см⁻¹`
     : "нет среза";
@@ -210,7 +239,7 @@ export function SpecViewApp() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs tracking-widest text-brass uppercase">MIRI MRS</p>
-            <h1 className="font-serif text-3xl leading-tight">Serious SpecView</h1>
+            <h1 className="font-serif text-3xl leading-tight">Serious SpecView {APP_VERSION}</h1>
             <p className="max-w-xl text-sm text-muted">
               Две карты одного среза и сшитый спектр цилиндрической апертуры. Файлы читаются в
               браузере и никуда не отправляются.
@@ -331,8 +360,7 @@ export function SpecViewApp() {
           <p className="mt-3 text-sm text-muted">
             Сейчас синтетический {target}. Это не архив MAST: континуум, лёд, силикат на 9.7 мкм и
             шум. На 9.7 мкм часть отсчётов в апертуре уходит ниже нуля — там виден пропуск
-            логарифма. Стык ch1/ch2 сознательно сбит на 14% в кубе ch2 и выправляется масштабом
-            ch2-short.
+            логарифма. Стык ch1/ch2 в демо-кубе оставлен без масштабирования.
           </p>
         ) : null}
         {loading ? <p className="mt-3 text-sm text-brass">{loading}</p> : null}
@@ -385,19 +413,61 @@ export function SpecViewApp() {
           />
         </div>
         <SpectrumPanel
-          series={plotted.map(({ id, label, selected, samples }) => ({
+          series={plotted.map(({ id, label, selected, samples, stitches }) => ({
             id,
             label,
             selected,
             samples,
+            stitches,
           }))}
           yScale={yScale}
           onYScale={setYScale}
           channels={channels}
           onToggle={(channel) => setChannels((prev) => ({ ...prev, [channel]: !prev[channel] }))}
           target={target}
-          scaleNote={scaleNote}
         />
+        <section className="panel p-4">
+          <h2 className="font-serif text-xl">Апертура по координатам</h2>
+          <p className="mt-1 text-sm text-muted">
+            RA и Dec в градусах, можно и в виде чч:мм:сс. Диаметр в секундах дуги; радиус для
+            извлечения — половина диаметра.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="flex min-w-0 flex-col gap-1 text-sm">
+              <span className="text-muted">RA, град</span>
+              <input
+                className="field"
+                inputMode="decimal"
+                value={manualRa}
+                onChange={(event) => setManualRa(event.target.value)}
+              />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-sm">
+              <span className="text-muted">Dec, град</span>
+              <input
+                className="field"
+                inputMode="decimal"
+                value={manualDec}
+                onChange={(event) => setManualDec(event.target.value)}
+              />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-sm">
+              <span className="text-muted">Диаметр, ″</span>
+              <input
+                className="field"
+                inputMode="decimal"
+                value={manualDiameter}
+                onChange={(event) => setManualDiameter(event.target.value)}
+              />
+            </label>
+            <div className="flex items-end">
+              <button type="button" className="btn btn-primary w-full" onClick={addManualAperture}>
+                Добавить апертуру
+              </button>
+            </div>
+          </div>
+          {manualError ? <p className="mt-2 text-sm text-brass">{manualError}</p> : null}
+        </section>
         <ApertureCards
           apertures={apertures}
           selectedId={selectedId}
@@ -417,7 +487,7 @@ export function SpecViewApp() {
           Поток: сумма не-NaN пикселей внутри апертуры × 10<sup>6</sup> × PIXAR_SR, в Jy.
           Апертура — круг в пикселях после перевода центра и радиуса через WCS, как
           SkyCircularAperture.to_pixel. Сшивка как в remote_x: каждый выбранный подканал до
-          начала следующего, ch4-long обрезан на 28.629 мкм, масштаб только у ch2-short.
+          начала следующего, ch4-long обрезан на 28.629 мкм. Масштабирование подканалов выключено.
         </p>
       </main>
       <style>{`.heatbar{background:${heatCss()}}`}</style>

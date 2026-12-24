@@ -93,7 +93,7 @@ export type Aperture = {
 
 export type Tool = "pan" | "circle" | "annulus";
 
-export type YScale = "linear" | "ln" | "logit";
+export type YScale = "linear" | "ln" | "log";
 
 export type WaveUnit = "um" | "cm-1";
 
@@ -103,10 +103,17 @@ export type Sample = {
   band: BandId;
 };
 
+export type StitchMark = {
+  wave: number;
+  left: BandId;
+  right: BandId;
+};
+
 export type Stitched = {
   samples: Sample[];
-  /** Factor applied to ch2-short. 1 when that join is not in the spectrum. */
+  /** Subband scaling is disabled; this stays 1. */
   ch2Scale: number;
+  stitches: StitchMark[];
 };
 
 export type Channels = Record<Channel, boolean>;

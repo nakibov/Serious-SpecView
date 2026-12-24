@@ -3,15 +3,15 @@
 @theme {
   --font-sans: "Source Sans 3", "Segoe UI", sans-serif;
   --font-serif: "Source Serif 4", Georgia, serif;
-  --color-bg: #14120f;
-  --color-surface: #1e1b17;
-  --color-raised: #2a261f;
-  --color-fg: #f4efe6;
-  --color-muted: #a89f91;
-  --color-line: #3d372e;
-  --color-brass: #e0a15a;
-  --color-brass-ink: #2a1c0c;
-  --color-plot: #f6f1e7;
+  --color-bg: #f6f3ee;
+  --color-surface: #ffffff;
+  --color-raised: #efeae2;
+  --color-fg: #1c1814;
+  --color-muted: #5c564c;
+  --color-line: #d3ccc0;
+  --color-brass: #9a5b1a;
+  --color-brass-ink: #fffaf3;
+  --color-plot: #ffffff;
   --color-ink: #1c1814;
   --radius-md: 0.75rem;
 }
@@ -84,7 +84,7 @@
   padding: 0.4rem 0.75rem;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-md);
-  background: var(--color-bg);
+  background: #ffffff;
   color: var(--color-fg);
 }
 
@@ -108,7 +108,7 @@
 
 .stage {
   overflow: hidden;
-  background: var(--color-bg);
+  background: #ece7df;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-md);
   touch-action: none;

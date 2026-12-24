@@ -125,7 +125,7 @@ export function MapPanel({
     if (!canvas || !cube || !view) return;
     canvas.width = cube.nx;
     canvas.height = cube.ny;
-    canvas.getContext("2d")?.putImageData(new ImageData(view.rgba as unknown as ImageDataArray, cube.nx, cube.ny), 0, 0);
+    canvas.getContext("2d")?.putImageData(new ImageData(view.rgba, cube.nx, cube.ny), 0, 0);
   }, [cube, view]);
 
   useEffect(() => {

@@ -64,7 +64,7 @@ export function renderMapFigure(opts: {
   const ctx = canvas.getContext("2d");
   if (!ctx) return canvas;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#14120f";
+  ctx.fillStyle = "#f6f3ee";
   ctx.fillRect(0, 0, width, height);
 
   const plot = { l: 64, t: 78, size: 680 };
@@ -72,10 +72,10 @@ export function renderMapFigure(opts: {
   src.width = cube.nx;
   src.height = cube.ny;
   const sctx = src.getContext("2d");
-  if (sctx) sctx.putImageData(new ImageData(view.rgba as unknown as ImageDataArray, cube.nx, cube.ny), 0, 0);
+  if (sctx) sctx.putImageData(new ImageData(view.rgba, cube.nx, cube.ny), 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(src, plot.l, plot.t, plot.size, plot.size);
-  ctx.strokeStyle = "#f4efe6";
+  ctx.strokeStyle = "#1c1814";
   ctx.strokeRect(plot.l + 0.5, plot.t + 0.5, plot.size, plot.size);
 
   const mapX = (x: number) => plot.l + (x / cube.nx) * plot.size;
@@ -122,9 +122,9 @@ export function renderMapFigure(opts: {
     ctx.fillStyle = `rgb(${r} ${g} ${b})`;
     ctx.fillRect(barX, plot.t + y, barW, 1);
   }
-  ctx.strokeStyle = "#f4efe6";
+  ctx.strokeStyle = "#1c1814";
   ctx.strokeRect(barX + 0.5, plot.t + 0.5, barW, barH);
-  ctx.fillStyle = "#f4efe6";
+  ctx.fillStyle = "#1c1814";
   ctx.font = "12px 'Source Sans 3', sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
@@ -133,13 +133,13 @@ export function renderMapFigure(opts: {
   ctx.textBaseline = "top";
   ctx.fillText(opts.mode === "intensity" ? cube.bunit : "p95 / сигнал", barX, plot.t + barH + 10);
 
-  ctx.fillStyle = "#f4efe6";
+  ctx.fillStyle = "#1c1814";
   ctx.font = "600 22px 'Source Serif 4', Georgia, serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
   ctx.fillText(opts.title, plot.l, 16);
   ctx.font = "14px 'Source Sans 3', sans-serif";
-  ctx.fillStyle = "#a89f91";
+  ctx.fillStyle = "#5c564c";
   ctx.fillText(opts.subtitle, plot.l, 46);
   return canvas;
 }

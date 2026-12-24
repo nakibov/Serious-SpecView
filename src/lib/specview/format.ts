@@ -17,6 +17,20 @@ export function parseLooseNumber(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Decimal degrees, or sexagesimal `hh:mm:ss` / `dd:mm:ss`. */
+export function parseCoordinate(text: string): number | null {
+  const raw = text.trim().replace(",", ".");
+  if (!raw) return null;
+  const decimal = Number(raw);
+  if (Number.isFinite(decimal) && !raw.includes(":")) return decimal;
+  const sign = raw.startsWith("-") ? -1 : 1;
+  const parts = raw.replace(/^[+-]/, "").split(":").map((part) => Number(part.trim()));
+  if (parts.length < 2 || parts.length > 3 || parts.some((part) => !Number.isFinite(part))) return null;
+  const [a, b, c = 0] = parts;
+  if (b < 0 || b >= 60 || c < 0 || c >= 60) return null;
+  return sign * (Math.abs(a) + b / 60 + c / 3600);
+}
+
 export function sanitizeToken(value: string): string {
   const cleaned = value.trim().replace(/[^\w.+-]+/g, "_");
   return cleaned.replace(/^_+|_+$/g, "") || "object";

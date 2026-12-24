@@ -1,4 +1,4 @@
-import type { BandId, BandSpectrum, Sample, Stitched } from "./types.ts";
+import type { BandId, BandSpectrum, Sample, Stitched, StitchMark } from "./types.ts";
 import { BAND_ORDER } from "./types.ts";
 
 /**
@@ -16,20 +16,11 @@ function remoteCut(wave: ArrayLike<number>, limit: number | null): number {
   return index < n ? index : n - 1;
 }
 
-function sumOverLength(values: ArrayLike<number>, start: number, end: number): number {
-  const n = end - start;
-  let sum = 0;
-  for (let i = start; i < end; i++) sum += values[i];
-  return sum / n;
-}
-
 /**
- * Stitch sub-bands the way `remote_x` does:
+ * Stitch sub-bands the way `remote_x` cuts them:
  * each selected segment is kept up to the first sample of the next
- * selected one, ch4-long is cut at 28.629 μm, and only ch2-short is
- * scaled by `mult2 = lv / rv` from the discarded ch1-long tail and the
- * overlapping start of ch2-short. Means use `sum / length` and keep
- * NaN / Infinity.
+ * selected one, and ch4-long is cut at 28.629 μm.
+ * Subband scaling is off: every kept sample keeps its extracted flux.
  */
 export function stitchBands(input: BandSpectrum[]): Stitched {
   const map = new Map<BandId, BandSpectrum>();
@@ -46,30 +37,24 @@ export function stitchBands(input: BandSpectrum[]): Stitched {
     return remoteCut(band.wave, limit);
   });
 
-  let ch2Scale = 1;
-  const iLong = bands.findIndex((b) => b.band === "ch1-long");
-  const iShort = bands.findIndex((b) => b.band === "ch2-short");
-  if (iLong >= 0 && iShort >= 0) {
-    const left = bands[iLong];
-    const right = bands[iShort];
-    const start = cuts[iLong];
-    const leftLen = left.flux.length - start;
-    const rightLen = Math.min(leftLen, right.flux.length);
-    const lv = sumOverLength(left.flux, start, left.flux.length);
-    const rv = sumOverLength(right.flux, 0, rightLen);
-    ch2Scale = lv / rv;
-  }
-
   const samples: Sample[] = [];
+  const stitches: StitchMark[] = [];
   bands.forEach((band, i) => {
-    const scale = band.band === "ch2-short" ? ch2Scale : 1;
+    const start = samples.length;
     for (let k = 0; k < cuts[i]; k++) {
       samples.push({
         wave: band.wave[k],
-        flux: band.flux[k] * scale,
+        flux: band.flux[k],
         band: band.band,
       });
     }
+    if (i > 0 && start > 0 && samples.length > start) {
+      stitches.push({
+        wave: samples[start].wave,
+        left: bands[i - 1].band,
+        right: band.band,
+      });
+    }
   });
-  return { samples, ch2Scale };
+  return { samples, ch2Scale: 1, stitches };
 }
