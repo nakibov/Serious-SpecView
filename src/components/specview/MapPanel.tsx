@@ -310,18 +310,18 @@ export function MapPanel({
   const stretch = mode === "intensity" ? "растяжка 2–98%" : "растяжка 5–95%";
 
   return (
-    <section className="panel flex min-w-0 flex-col">
-      <header className="flex flex-wrap items-start justify-between gap-3 p-4 pb-2">
+    <section className="panel map-panel flex min-h-0 min-w-0 flex-col">
+      <header className="flex flex-wrap items-start justify-between gap-2 px-3 pt-2 pb-1">
         <div className="min-w-0">
-          <h2 className="font-serif text-xl leading-tight">{title}</h2>
+          <h2 className="font-serif text-lg leading-tight">{title}</h2>
           <p className="text-sm text-muted">{waveLabel}</p>
         </div>
         <button type="button" className="btn" onClick={save} disabled={!cube || !view}>
           Сохранить картинку
         </button>
       </header>
-      <div className="flex min-h-0 gap-3 px-4">
-        <div ref={stageRef} className="stage relative h-80 min-w-0 flex-1">
+      <div className="flex min-h-0 flex-1 gap-2 px-3">
+        <div ref={stageRef} className="stage map-stage relative min-w-0 flex-1">
           {cube && view ? (
             <div
               className="absolute top-0 left-0"
@@ -439,7 +439,7 @@ export function MapPanel({
             <p className="p-6 text-sm text-muted">Нет куба на этой длине волны.</p>
           )}
         </div>
-        <div className="flex h-80 w-14 shrink-0 flex-col items-stretch py-1">
+        <div className="map-colorbar flex w-12 shrink-0 flex-col items-stretch py-1">
           <span className="text-right text-xs text-muted">{view ? formatSci(view.hi, 2) : ""}</span>
           <div className="heatbar my-1 min-h-0 flex-1" />
           <span className="text-right text-xs text-muted">{view ? formatSci(view.lo, 2) : ""}</span>
@@ -448,7 +448,7 @@ export function MapPanel({
           </span>
         </div>
       </div>
-      <p className="px-4 pt-2 pb-4 text-sm text-muted">
+      <p className="map-note px-3 pt-1 pb-2 text-xs text-muted">
         {note} {cube ? <span className="text-fg">{cube.band}</span> : null} · {stretch}
         {view && mode === "ratio" ? ` · 95% = ${formatSci(view.p95)} ${cube?.bunit ?? ""}` : null}
       </p>

@@ -260,11 +260,11 @@ export function SpectrumPanel({
   }
 
   return (
-    <section className="panel">
-      <header className="flex flex-wrap items-end justify-between gap-3 p-4">
+    <section className="panel spectrum-panel min-h-0">
+      <header className="flex flex-wrap items-end justify-between gap-2 px-3 pt-2 pb-1">
         <div>
-          <h2 className="font-serif text-xl">Спектр</h2>
-          <p className="text-sm text-muted">
+          <h2 className="font-serif text-lg">Спектр</h2>
+          <p className="narrow-only text-sm text-muted">
             Каналы ch1 и ch2 включены сразу. Щипок и колесо приближают, два пальца и перетаскивание
             сдвигают оси. Вертикальные штрихи — места сшивки подканалов.
           </p>
@@ -273,7 +273,7 @@ export function SpectrumPanel({
           Сохранить картинку
         </button>
       </header>
-      <div className="flex flex-wrap gap-2 px-4">
+      <div className="flex flex-wrap gap-2 px-3">
         {([1, 2, 3, 4] as const).map((channel) => (
           <button
             key={channel}
@@ -300,7 +300,7 @@ export function SpectrumPanel({
           </button>
         ))}
       </div>
-      <div className="mt-3 grid gap-2 px-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="mt-2 grid grid-cols-2 gap-2 px-3 xl:grid-cols-5">
         <label className="flex min-w-0 flex-col gap-1 text-sm">
           <span className="text-muted">X min, мкм</span>
           <input
@@ -383,9 +383,9 @@ export function SpectrumPanel({
           </button>
         </div>
       </div>
-      <p className="px-4 pt-2 text-sm text-muted">{SCALES.find((scale) => scale.id === yScale)?.hint}</p>
-      <div className="p-4">
-        <div ref={boxRef} className="relative h-96 bg-plot">
+      <p className="narrow-only px-3 pt-2 text-sm text-muted">{SCALES.find((scale) => scale.id === yScale)?.hint}</p>
+      <div className="flex min-h-0 flex-1 flex-col p-3 pt-2">
+        <div ref={boxRef} className="spectrum-plot relative bg-plot">
           <canvas
             ref={canvasRef}
             className="h-full w-full touch-none"

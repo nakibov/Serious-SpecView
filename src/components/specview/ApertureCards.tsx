@@ -86,9 +86,9 @@ export function ApertureCards({
   }
 
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="font-serif text-xl">Апертуры</h2>
-      <p className="text-sm text-muted">
+    <section className="aperture-dock flex flex-col gap-2">
+      <h2 className="narrow-only font-serif text-xl">Апертуры</h2>
+      <p className="narrow-only text-sm text-muted">
         Координаты в градусах, пиксели 0-based как в photutils, на кубе текущей карты
         {cube ? ` (${cube.band})` : ""}. Диаметр — удвоенный внешний радиус.
       </p>
@@ -99,10 +99,10 @@ export function ApertureCards({
         return (
           <article
             key={ap.id}
-            className={selected ? "panel is-selected p-4" : "panel p-4"}
+            className={selected ? "panel aperture-card is-selected p-4" : "panel aperture-card p-4"}
             onClick={() => onSelect(ap.id)}
           >
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="font-serif text-lg">
                 {index + 1}. {ap.kind === "circle" ? "круг" : "кольцо"}
               </h3>
@@ -110,7 +110,7 @@ export function ApertureCards({
                 Удалить
               </button>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="aperture-fields grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <NumField
                 label="RA, град"
                 value={ap.ra}
@@ -148,7 +148,7 @@ export function ApertureCards({
                 }
               />
             </div>
-            <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="aperture-extra mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <dt className="text-muted">x, пикс</dt>
                 <dd>{geo ? formatFixed(geo.x, 2) : "—"}</dd>
@@ -174,7 +174,7 @@ export function ApertureCards({
                 <dd>{geo ? formatFixed(geo.scale, 4) : "—"}</dd>
               </div>
             </dl>
-            <label className="mt-3 flex flex-col gap-1 text-sm">
+            <label className="aperture-extra mt-3 flex flex-col gap-1 text-sm">
               <span className="text-muted">Комментарий</span>
               <textarea
                 className="field min-h-20 py-2"
@@ -183,7 +183,7 @@ export function ApertureCards({
                 onClick={(event) => event.stopPropagation()}
               />
             </label>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="aperture-actions mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
                 className="btn btn-primary"
@@ -227,7 +227,7 @@ export function ApertureCards({
               >
                 Сохранить спектр
               </button>
-              <span className="self-center text-sm break-all text-muted">{spectrumFilename(target, ap)}</span>
+              <span className="aperture-extra self-center text-sm break-all text-muted">{spectrumFilename(target, ap)}</span>
             </div>
           </article>
         );
