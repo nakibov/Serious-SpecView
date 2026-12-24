@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { buildDemo, demoFluxJy } from "./demo.ts";
 import { classifyGap, transformY, umToWavenumber, wavenumberToUm } from "./scale.ts";
-import { parseCoordinate } from "./format.ts";
+import { parseApertureLine, parseDec, parseRa } from "./format.ts";
 import { stitchBands } from "./stitch.ts";
 import { cubeFromArrayBuffer } from "./fits.ts";
 import {
@@ -169,10 +169,64 @@ describe("scales", () => {
   });
 
   it("parses decimal and sexagesimal coordinates", () => {
-    assert.equal(parseCoordinate("303.607896"), 303.607896);
-    assert.equal(parseCoordinate("41,226134"), 41.226134);
-    assert.ok(Math.abs((parseCoordinate("20:14:25.894") ?? 0) - (20 + 14 / 60 + 25.894 / 3600)) < 1e-9);
-    assert.equal(parseCoordinate(""), null);
+    assert.equal(parseRa("303.607896"), 303.607896);
+    assert.equal(parseDec("41,226134"), 41.226134);
+    assert.equal(parseRa(""), null);
+    assert.equal(parseDec(""), null);
+  });
+
+  it("converts RA hh:mm:ss to degrees by multiplying hours by 15", () => {
+    const hours = 20 + 14 / 60 + 26.07 / 3600;
+    assert.ok(Math.abs((parseRa("20:14:26.07") ?? 0) - hours * 15) < 1e-9);
+    assert.ok(Math.abs((parseRa("20:14:26.07") ?? 0) - 303.608625) < 1e-9);
+    assert.equal(parseRa("24:00:00"), null);
+    assert.equal(parseRa("-01:00:00"), null);
+  });
+
+  it("parses Dec ±dd:mm:ss in degrees, including negative zero degrees", () => {
+    const dec = 41 + 13 / 60 + 32.3 / 3600;
+    assert.ok(Math.abs((parseDec("+41:13:32.3") ?? 0) - dec) < 1e-9);
+    assert.ok(Math.abs((parseDec("41:13:32.3") ?? 0) - dec) < 1e-9);
+    const south = -(15 / 60 + 30 / 3600);
+    assert.ok(Math.abs((parseDec("-00:15:30") ?? 0) - south) < 1e-12);
+    assert.ok((parseDec("-00:15:30") ?? 0) < 0);
+    assert.equal(parseDec("91:00:00"), null);
+  });
+
+  it("parses a whitespace-separated RA Dec diameter line", () => {
+    const tabbed = parseApertureLine("20:14:26.07\t+41:13:32.3\t0.60");
+    assert.equal(tabbed.ok, true);
+    if (tabbed.ok) {
+      assert.ok(Math.abs(tabbed.ra - 303.608625) < 1e-9);
+      assert.ok(Math.abs(tabbed.dec - (41 + 13 / 60 + 32.3 / 3600)) < 1e-9);
+      assert.equal(tabbed.diameter, 0.6);
+    }
+
+    const spaced = parseApertureLine("20:14:26.07 +41:13:32.3 0.60");
+    assert.equal(spaced.ok, true);
+    if (spaced.ok) {
+      assert.ok(Math.abs(spaced.ra - 303.608625) < 1e-9);
+      assert.equal(spaced.diameter, 0.6);
+    }
+
+    const decimal = parseApertureLine("303.608625 41.225639 0.60");
+    assert.equal(decimal.ok, true);
+    if (decimal.ok) {
+      assert.equal(decimal.ra, 303.608625);
+      assert.equal(decimal.dec, 41.225639);
+      assert.equal(decimal.diameter, 0.6);
+    }
+
+    const commas = parseApertureLine("303,608625 41,225639 0,60");
+    assert.equal(commas.ok, true);
+    if (commas.ok) {
+      assert.equal(commas.ra, 303.608625);
+      assert.equal(commas.dec, 41.225639);
+      assert.equal(commas.diameter, 0.6);
+    }
+
+    assert.equal(parseApertureLine("20:14:26.07 +41:13:32.3").ok, false);
+    assert.equal(parseApertureLine("").ok, false);
   });
 });
 

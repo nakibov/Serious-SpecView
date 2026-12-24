@@ -7,7 +7,9 @@ import {
   formatFixed,
   paramsCsv,
   paramsFilename,
+  parseDec,
   parseLooseNumber,
+  parseRa,
   spectrumCsv,
   spectrumFilename,
 } from "@/lib/specview/format.ts";
@@ -16,11 +18,13 @@ function NumField({
   label,
   value,
   digits,
+  parse = parseLooseNumber,
   onCommit,
 }: {
   label: string;
   value: number;
   digits: number;
+  parse?: (text: string) => number | null;
   onCommit: (value: number) => void;
 }) {
   const [text, setText] = useState(() => value.toFixed(digits));
@@ -39,7 +43,7 @@ function NumField({
         onChange={(event) => setText(event.target.value)}
         onBlur={() => {
           setFocused(false);
-          const next = parseLooseNumber(text);
+          const next = parse(text);
           if (next === null) setText(value.toFixed(digits));
           else onCommit(next);
         }}
@@ -115,12 +119,14 @@ export function ApertureCards({
                 label="RA, град"
                 value={ap.ra}
                 digits={6}
+                parse={parseRa}
                 onCommit={(ra) => onChange({ ...ap, ra })}
               />
               <NumField
                 label="Dec, град"
                 value={ap.dec}
                 digits={6}
+                parse={parseDec}
                 onCommit={(dec) => onChange({ ...ap, dec })}
               />
               <NumField

@@ -11,7 +11,7 @@ import {
   spectrumForAperture,
 } from "@/lib/specview/extract.ts";
 import { loadFitsFiles } from "@/lib/specview/fits.ts";
-import { parseCoordinate, parseLooseNumber } from "@/lib/specview/format.ts";
+import { parseApertureLine, parseLooseNumber } from "@/lib/specview/format.ts";
 import { APP_VERSION } from "@/lib/specview/version.ts";
 import { umToWavenumber, wavenumberToUm } from "@/lib/specview/scale.ts";
 import { pixelToSky } from "@/lib/specview/wcs.ts";
@@ -43,9 +43,7 @@ export function SpecViewApp() {
   const [channels, setChannels] = useState<Channels>({ 1: true, 2: true, 3: false, 4: false });
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState<string | null>(null);
-  const [manualRa, setManualRa] = useState("");
-  const [manualDec, setManualDec] = useState("");
-  const [manualDiameter, setManualDiameter] = useState("2");
+  const [manualLine, setManualLine] = useState("");
   const [manualError, setManualError] = useState<string | null>(null);
   const nextId = useRef(2);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -192,30 +190,25 @@ export function SpecViewApp() {
   }
 
   function addManualAperture() {
-    const ra = parseCoordinate(manualRa);
-    const dec = parseCoordinate(manualDec);
-    const diameter = parseLooseNumber(manualDiameter);
-    if (ra === null || dec === null || diameter === null || diameter <= 0) {
-      setManualError("Нужны RA, Dec в градусах и диаметр больше нуля.");
-      return;
-    }
-    if (ra < 0 || ra >= 360 || dec < -90 || dec > 90) {
-      setManualError("RA должна быть в [0, 360), Dec — в [−90, 90].");
+    const parsed = parseApertureLine(manualLine);
+    if (!parsed.ok) {
+      setManualError(parsed.error);
       return;
     }
     const id = `a${nextId.current++}`;
     const ap: Aperture = {
       id,
       kind: "circle",
-      ra,
-      dec,
-      rOut: diameter / 2,
+      ra: parsed.ra,
+      dec: parsed.dec,
+      rOut: parsed.diameter / 2,
       rIn: 0,
       comment: "",
     };
     setApertures((list) => [...list, ap]);
     setSelectedId(id);
     setManualError(null);
+    setManualLine("");
   }
 
   const waveLabel = cube
@@ -235,6 +228,7 @@ export function SpecViewApp() {
         if (event.dataTransfer.files.length > 0) void openFiles(event.dataTransfer.files);
       }}
     >
+      <div className="app-viewport">
       <header className="app-header">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -375,7 +369,6 @@ export function SpecViewApp() {
         ) : null}
       </header>
 
-      <main className="app-main">
         <div className="workspace">
         <div className="maps">
           <MapPanel
@@ -430,44 +423,32 @@ export function SpecViewApp() {
           target={target}
         />
         </div>
+      </div>
+      <main className="app-main">
         <section className="panel px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              addManualAperture();
+            }}
+          >
             <h2 className="mr-2 font-serif text-lg">Апертура по координатам</h2>
-          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="flex min-w-0 flex-col gap-1 text-sm">
-              <span className="text-muted">RA, град</span>
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+              <span className="text-muted">RA Dec Диаметр('')</span>
               <input
                 className="field"
-                inputMode="decimal"
-                value={manualRa}
-                onChange={(event) => setManualRa(event.target.value)}
+                value={manualLine}
+                placeholder="20:14:26.07 +41:13:32.3 0.60"
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => setManualLine(event.target.value)}
               />
             </label>
-            <label className="flex min-w-0 flex-col gap-1 text-sm">
-              <span className="text-muted">Dec, град</span>
-              <input
-                className="field"
-                inputMode="decimal"
-                value={manualDec}
-                onChange={(event) => setManualDec(event.target.value)}
-              />
-            </label>
-            <label className="flex min-w-0 flex-col gap-1 text-sm">
-              <span className="text-muted">Диаметр, ″</span>
-              <input
-                className="field"
-                inputMode="decimal"
-                value={manualDiameter}
-                onChange={(event) => setManualDiameter(event.target.value)}
-              />
-            </label>
-            <div className="flex items-end">
-              <button type="button" className="btn btn-primary w-full" onClick={addManualAperture}>
-                Добавить апертуру
-              </button>
-            </div>
-          </div>
-          </div>
+            <button type="submit" className="btn btn-primary">
+              Добавить апертуру
+            </button>
+          </form>
           {manualError ? <p className="mt-2 text-sm text-brass">{manualError}</p> : null}
         </section>
         <ApertureCards

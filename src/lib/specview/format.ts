@@ -13,22 +13,100 @@ export function formatFixed(value: number, digits: number): string {
 }
 
 export function parseLooseNumber(text: string): number | null {
-  const n = Number(text.trim().replace(",", "."));
+  const n = Number(text.trim().replace(/,/g, "."));
   return Number.isFinite(n) ? n : null;
 }
 
-/** Decimal degrees, or sexagesimal `hh:mm:ss` / `dd:mm:ss`. */
-export function parseCoordinate(text: string): number | null {
-  const raw = text.trim().replace(",", ".");
-  if (!raw) return null;
-  const decimal = Number(raw);
-  if (Number.isFinite(decimal) && !raw.includes(":")) return decimal;
+function normalizeCoordText(text: string): string {
+  return text.trim().replace(/,/g, ".");
+}
+
+/** Sexagesimal `aa:mm:ss` or `aa:mm` in the leading unit (hours or degrees). */
+function parseSexagesimal(text: string): number | null {
+  const raw = normalizeCoordText(text);
+  if (!raw.includes(":")) return null;
   const sign = raw.startsWith("-") ? -1 : 1;
   const parts = raw.replace(/^[+-]/, "").split(":").map((part) => Number(part.trim()));
   if (parts.length < 2 || parts.length > 3 || parts.some((part) => !Number.isFinite(part))) return null;
   const [a, b, c = 0] = parts;
-  if (b < 0 || b >= 60 || c < 0 || c >= 60) return null;
-  return sign * (Math.abs(a) + b / 60 + c / 3600);
+  if (a < 0 || b < 0 || b >= 60 || c < 0 || c >= 60) return null;
+  return sign * (a + b / 60 + c / 3600);
+}
+
+function inRaRange(ra: number): boolean {
+  return ra >= 0 && ra < 360;
+}
+
+function inDecRange(dec: number): boolean {
+  return dec >= -90 && dec <= 90;
+}
+
+/**
+ * RA in degrees. Sexagesimal `hh:mm:ss` (hours in `[0, 24)`) is multiplied by 15.
+ * A plain number without `:` is already degrees in `[0, 360)`.
+ */
+export function parseRa(text: string): number | null {
+  const raw = normalizeCoordText(text);
+  if (!raw) return null;
+  if (!raw.includes(":")) {
+    const decimal = Number(raw);
+    return Number.isFinite(decimal) && inRaRange(decimal) ? decimal : null;
+  }
+  if (raw.startsWith("-")) return null;
+  const hours = parseSexagesimal(raw);
+  if (hours === null || hours < 0 || hours >= 24) return null;
+  const ra = hours * 15;
+  return inRaRange(ra) ? ra : null;
+}
+
+/**
+ * Dec in degrees. Sexagesimal `±dd:mm:ss` stays in degrees.
+ * A plain number without `:` is already degrees in `[-90, 90]`.
+ */
+export function parseDec(text: string): number | null {
+  const raw = normalizeCoordText(text);
+  if (!raw) return null;
+  if (!raw.includes(":")) {
+    const decimal = Number(raw);
+    return Number.isFinite(decimal) && inDecRange(decimal) ? decimal : null;
+  }
+  const dec = parseSexagesimal(raw);
+  if (dec === null || !inDecRange(dec)) return null;
+  return dec;
+}
+
+export type ApertureLine =
+  | { ok: true; ra: number; dec: number; diameter: number }
+  | { ok: false; error: string };
+
+/** One line: `RA Dec Диаметр('')`, tokens separated by spaces or tabs. */
+export function parseApertureLine(text: string): ApertureLine {
+  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length !== 3) {
+    return {
+      ok: false,
+      error: "Нужны RA, Dec и диаметр через пробел или табуляцию. Пример: 20:14:26.07 +41:13:32.3 0.60",
+    };
+  }
+  const ra = parseRa(tokens[0]);
+  if (ra === null) {
+    return {
+      ok: false,
+      error: "Не удалось разобрать RA. Часы чч:мм:сс в [0, 24) или градусы в [0, 360). Пример: 20:14:26.07 или 303.608625",
+    };
+  }
+  const dec = parseDec(tokens[1]);
+  if (dec === null) {
+    return {
+      ok: false,
+      error: "Не удалось разобрать Dec. Градусы ±дд:мм:сс или десятичные в [−90, 90]. Пример: +41:13:32.3 или 41.225639",
+    };
+  }
+  const diameter = parseLooseNumber(tokens[2]);
+  if (diameter === null || diameter <= 0) {
+    return { ok: false, error: "Диаметр должен быть числом больше нуля, в секундах дуги." };
+  }
+  return { ok: true, ra, dec, diameter };
 }
 
 export function sanitizeToken(value: string): string {
