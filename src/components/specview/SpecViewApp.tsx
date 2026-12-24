@@ -11,7 +11,8 @@ import {
   spectrumForAperture,
 } from "@/lib/specview/extract.ts";
 import { loadFitsFiles } from "@/lib/specview/fits.ts";
-import { parseLooseNumber } from "@/lib/specview/format.ts";
+import { parseCoordinate, parseLooseNumber } from "@/lib/specview/format.ts";
+import { APP_VERSION } from "@/lib/specview/version.ts";
 import { umToWavenumber, wavenumberToUm } from "@/lib/specview/scale.ts";
 import { pixelToSky } from "@/lib/specview/wcs.ts";
 import { ApertureCards } from "@/components/specview/ApertureCards.tsx";
@@ -42,6 +43,10 @@ export function SpecViewApp() {
   const [channels, setChannels] = useState<Channels>({ 1: true, 2: true, 3: false, 4: false });
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState<string | null>(null);
+  const [manualRa, setManualRa] = useState("");
+  const [manualDec, setManualDec] = useState("");
+  const [manualDiameter, setManualDiameter] = useState("2");
+  const [manualError, setManualError] = useState<string | null>(null);
   const nextId = useRef(2);
   const folderRef = useRef<HTMLInputElement>(null);
 
@@ -67,6 +72,7 @@ export function SpecViewApp() {
           label: String(index + 1),
           selected: ap.id === selectedId,
           samples: stitched.samples,
+          stitches: stitched.stitches,
           stitchedScale: stitched.ch2Scale,
         };
       }),
@@ -74,10 +80,6 @@ export function SpecViewApp() {
   );
 
   const ch2Scale = plotted.find((item) => item.selected)?.stitchedScale ?? plotted[0]?.stitchedScale ?? 1;
-  const scaleNote =
-    channels[1] && channels[2] && Math.abs(ch2Scale - 1) > 0.002
-      ? `ch2-short × ${ch2Scale.toFixed(4)} по перекрытию с хвостом ch1-long`
-      : null;
 
   const waveMin = cubes.reduce((min, item) => Math.min(min, item.wave[0]), Infinity);
   const waveMax = cubes.reduce(
@@ -189,6 +191,33 @@ export function SpecViewApp() {
     setSelectedId(id);
   }
 
+  function addManualAperture() {
+    const ra = parseCoordinate(manualRa);
+    const dec = parseCoordinate(manualDec);
+    const diameter = parseLooseNumber(manualDiameter);
+    if (ra === null || dec === null || diameter === null || diameter <= 0) {
+      setManualError("Нужны RA, Dec в градусах и диаметр больше нуля.");
+      return;
+    }
+    if (ra < 0 || ra >= 360 || dec < -90 || dec > 90) {
+      setManualError("RA должна быть в [0, 360), Dec — в [−90, 90].");
+      return;
+    }
+    const id = `a${nextId.current++}`;
+    const ap: Aperture = {
+      id,
+      kind: "circle",
+      ra,
+      dec,
+      rOut: diameter / 2,
+      rIn: 0,
+      comment: "",
+    };
+    setApertures((list) => [...list, ap]);
+    setSelectedId(id);
+    setManualError(null);
+  }
+
   const waveLabel = cube
     ? `${sliceWave.toFixed(4)} мкм · ${umToWavenumber(sliceWave).toFixed(1)} см⁻¹`
     : "нет среза";
@@ -199,19 +228,19 @@ export function SpecViewApp() {
 
   return (
     <div
-      className="min-h-screen bg-bg text-fg"
+      className="app-shell bg-bg text-fg"
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
         if (event.dataTransfer.files.length > 0) void openFiles(event.dataTransfer.files);
       }}
     >
-      <header className="border-b border-line px-4 py-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      <header className="app-header">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs tracking-widest text-brass uppercase">MIRI MRS</p>
-            <h1 className="font-serif text-3xl leading-tight">Serious SpecView</h1>
-            <p className="max-w-xl text-sm text-muted">
+            <h1 className="font-serif text-3xl leading-tight">Serious SpecView {APP_VERSION}</h1>
+            <p className="narrow-only max-w-xl text-sm text-muted">
               Две карты одного среза и сшитый спектр цилиндрической апертуры. Файлы читаются в
               браузере и никуда не отправляются.
             </p>
@@ -241,7 +270,7 @@ export function SpecViewApp() {
             />
           </div>
         </div>
-        <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="mt-3 grid gap-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_auto]">
           <label className="flex min-w-0 flex-col gap-1 text-sm">
             <span className="text-muted">Объект в имени файла</span>
             <input
@@ -252,12 +281,12 @@ export function SpecViewApp() {
           </label>
           <div className="flex flex-col gap-1 text-sm">
             <span className="text-muted">Длина волны среза</span>
-            <div className="flex flex-wrap gap-2">
+            <div className="wave-controls flex flex-wrap gap-2">
               <button type="button" className="btn" onClick={() => step(-1)} aria-label="Предыдущий срез">
                 − срез
               </button>
               <input
-                className="field w-36"
+                className="field w-28"
                 inputMode="decimal"
                 value={waveText}
                 onFocus={() => setWaveFocus(true)}
@@ -289,8 +318,21 @@ export function SpecViewApp() {
               </button>
             </div>
           </div>
+          <div className="flex flex-wrap items-end gap-2">
+            {TOOLS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={tool === item.id ? "btn btn-primary" : "btn"}
+                aria-pressed={tool === item.id}
+                onClick={() => setTool(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
-        <label className="mt-3 block">
+        <label className="mt-2 block">
           <span className="sr-only">Длина волны</span>
           <input
             type="range"
@@ -301,23 +343,12 @@ export function SpecViewApp() {
             onChange={(event) => setWaveUm(Number(event.target.value))}
           />
         </label>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {TOOLS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={tool === item.id ? "btn btn-primary" : "btn"}
-              aria-pressed={tool === item.id}
-              onClick={() => setTool(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="narrow-only mt-2 flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted">
             Тяните центр, чтобы сдвинуть. Латунный квадрат — внешний радиус, светлый — внутренний.
           </span>
         </div>
-        <ul className="mt-3 flex flex-wrap gap-2">
+        <ul className="mt-2 flex flex-wrap gap-2">
           {loaded.map((id) => {
             const on = channels[bandChannel(id)];
             return (
@@ -328,11 +359,10 @@ export function SpecViewApp() {
           })}
         </ul>
         {synthetic ? (
-          <p className="mt-3 text-sm text-muted">
+          <p className="narrow-only mt-3 text-sm text-muted">
             Сейчас синтетический {target}. Это не архив MAST: континуум, лёд, силикат на 9.7 мкм и
             шум. На 9.7 мкм часть отсчётов в апертуре уходит ниже нуля — там виден пропуск
-            логарифма. Стык ch1/ch2 сознательно сбит на 14% в кубе ch2 и выправляется масштабом
-            ch2-short.
+            логарифма. Стык ch1/ch2 в демо-кубе оставлен без масштабирования.
           </p>
         ) : null}
         {loading ? <p className="mt-3 text-sm text-brass">{loading}</p> : null}
@@ -345,8 +375,9 @@ export function SpecViewApp() {
         ) : null}
       </header>
 
-      <main className="flex flex-col gap-4 p-4">
-        <div className="grid gap-4 xl:grid-cols-2">
+      <main className="app-main">
+        <div className="workspace">
+        <div className="maps">
           <MapPanel
             title="Интенсивность"
             mode="intensity"
@@ -385,19 +416,60 @@ export function SpecViewApp() {
           />
         </div>
         <SpectrumPanel
-          series={plotted.map(({ id, label, selected, samples }) => ({
+          series={plotted.map(({ id, label, selected, samples, stitches }) => ({
             id,
             label,
             selected,
             samples,
+            stitches,
           }))}
           yScale={yScale}
           onYScale={setYScale}
           channels={channels}
           onToggle={(channel) => setChannels((prev) => ({ ...prev, [channel]: !prev[channel] }))}
           target={target}
-          scaleNote={scaleNote}
         />
+        </div>
+        <section className="panel px-3 py-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <h2 className="mr-2 font-serif text-lg">Апертура по координатам</h2>
+          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="flex min-w-0 flex-col gap-1 text-sm">
+              <span className="text-muted">RA, град</span>
+              <input
+                className="field"
+                inputMode="decimal"
+                value={manualRa}
+                onChange={(event) => setManualRa(event.target.value)}
+              />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-sm">
+              <span className="text-muted">Dec, град</span>
+              <input
+                className="field"
+                inputMode="decimal"
+                value={manualDec}
+                onChange={(event) => setManualDec(event.target.value)}
+              />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-sm">
+              <span className="text-muted">Диаметр, ″</span>
+              <input
+                className="field"
+                inputMode="decimal"
+                value={manualDiameter}
+                onChange={(event) => setManualDiameter(event.target.value)}
+              />
+            </label>
+            <div className="flex items-end">
+              <button type="button" className="btn btn-primary w-full" onClick={addManualAperture}>
+                Добавить апертуру
+              </button>
+            </div>
+          </div>
+          </div>
+          {manualError ? <p className="mt-2 text-sm text-brass">{manualError}</p> : null}
+        </section>
         <ApertureCards
           apertures={apertures}
           selectedId={selectedId}
@@ -413,11 +485,11 @@ export function SpecViewApp() {
             setSelectedId((current) => (current === id ? null : current));
           }}
         />
-        <p className="text-sm text-muted">
-          Поток: сумма конечных пикселей внутри апертуры × 10<sup>6</sup> × PIXAR_SR, в Jy.
-          Апертура цилиндрическая — один угловой радиус на всех каналах. Сшивка как в remote_x:
-          каждый подканал до начала следующего, ch4-long обрезан на 28.629 мкм, масштаб только у
-          ch2-short.
+        <p className="narrow-only text-sm text-muted">
+          Поток: сумма не-NaN пикселей внутри апертуры × 10<sup>6</sup> × PIXAR_SR, в Jy.
+          Апертура — круг в пикселях после перевода центра и радиуса через WCS, как
+          SkyCircularAperture.to_pixel. Сшивка как в remote_x: каждый выбранный подканал до
+          начала следующего, ch4-long обрезан на 28.629 мкм. Масштабирование подканалов выключено.
         </p>
       </main>
       <style>{`.heatbar{background:${heatCss()}}`}</style>

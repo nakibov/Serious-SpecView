@@ -95,3 +95,69 @@ export function solidAngleFromScale(arcsec: number): number {
   const rad = (arcsec * Math.PI) / (180 * 3600);
   return rad * rad;
 }
+
+function skyUnit(raDeg: number, decDeg: number): [number, number, number] {
+  const ra = raDeg * DEG;
+  const dec = decDeg * DEG;
+  const cosD = Math.cos(dec);
+  return [cosD * Math.cos(ra), cosD * Math.sin(ra), Math.sin(dec)];
+}
+
+/**
+ * Local isotropic pixel scale in pixels per arcsec, matching
+ * photutils `SkyCircularAperture.to_pixel`: geometric mean of the
+ * singular values of d(pixel)/d(sky_arcsec) at `(x, y)`.
+ */
+export function pixelsPerArcsecAt(wcs: Wcs, x: number, y: number): number {
+  const center = pixelToSky(wcs, x, y);
+  const lon0 = center.ra * DEG;
+  const lat0 = center.dec * DEG;
+  const sinLon = Math.sin(lon0);
+  const cosLon = Math.cos(lon0);
+  const sinLat = Math.sin(lat0);
+  const cosLat = Math.cos(lat0);
+  const east: [number, number, number] = [-sinLon, cosLon, 0];
+  const north: [number, number, number] = [-sinLat * cosLon, -sinLat * sinLon, cosLat];
+
+  const edges = [
+    pixelToSky(wcs, x - 0.5, y),
+    pixelToSky(wcs, x + 0.5, y),
+    pixelToSky(wcs, x, y - 0.5),
+    pixelToSky(wcs, x, y + 0.5),
+  ].map((sky) => skyUnit(sky.ra, sky.dec));
+
+  const arcsecPerRad = 3600 * (180 / Math.PI);
+  const jacobian = [
+    [0, 0],
+    [0, 0],
+  ];
+  const pairs: Array<[number, number]> = [
+    [0, 1],
+    [2, 3],
+  ];
+  for (let col = 0; col < 2; col++) {
+    const [lo, hi] = pairs[col];
+    const step: [number, number, number] = [
+      edges[hi][0] - edges[lo][0],
+      edges[hi][1] - edges[lo][1],
+      edges[hi][2] - edges[lo][2],
+    ];
+    jacobian[0][col] = (step[0] * east[0] + step[1] * east[1] + step[2] * east[2]) * arcsecPerRad;
+    jacobian[1][col] = (step[0] * north[0] + step[1] * north[1] + step[2] * north[2]) * arcsecPerRad;
+  }
+
+  const det = jacobian[0][0] * jacobian[1][1] - jacobian[0][1] * jacobian[1][0];
+  if (det === 0) return Number.NaN;
+  const inv = [
+    [jacobian[1][1] / det, -jacobian[0][1] / det],
+    [-jacobian[1][0] / det, jacobian[0][0] / det],
+  ];
+  const invDet = inv[0][0] * inv[1][1] - inv[0][1] * inv[1][0];
+  return Math.sqrt(Math.abs(invDet));
+}
+
+/** Angular radius → scalar pixel radius via the local WCS scale at the aperture center. */
+export function skyRadiusToPixels(wcs: Wcs, ra: number, dec: number, radiusArcsec: number): number {
+  const pixel = skyToPixel(wcs, ra, dec);
+  return radiusArcsec * pixelsPerArcsecAt(wcs, pixel.x, pixel.y);
+}

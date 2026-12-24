@@ -1,6 +1,6 @@
 import type { BandId, Cube, Wcs } from "./types.ts";
 import { BAND_ORDER, bandFromFilename } from "./types.ts";
-import { pixelToSky, plateScaleArcsec, solidAngleFromScale } from "./wcs.ts";
+import { pixelToSky, plateScaleArcsec } from "./wcs.ts";
 
 export type FitsLoad = {
   cubes: Cube[];
@@ -226,11 +226,7 @@ function cubeFromSci(
   const wcs = spatialWcs(header);
   const scale = plateScaleArcsec(wcs);
   if (!Number.isFinite(scale) || scale <= 0) throw new Error("Нулевой масштаб пикселя");
-  let pixarSr = headerNumber(header, "PIXAR_SR", Number.NaN);
-  if (!Number.isFinite(pixarSr) || pixarSr <= 0) {
-    pixarSr = solidAngleFromScale(scale);
-    warnings.push(`${filename}: PIXAR_SR нет, взят квадрат масштаба пикселя`);
-  }
+  const pixarSr = headerNumber(header, "PIXAR_SR");
   const spectral = wavelengths(header, nwave, warnings, filename);
   const oriented = orient(data.subarray(0, nx * ny * nwave), spectral, nx, ny);
   if (oriented.wave[0] <= 0 || oriented.wave[oriented.wave.length - 1] > 200) {
@@ -281,38 +277,32 @@ export function cubeFromArrayBuffer(
   const view = new DataView(buffer);
   let offset = 0;
   let sci: { header: Header; data: Float32Array } | null = null;
-  for (let hdu = 0; hdu < 40 && offset + 80 <= buffer.byteLength; hdu++) {
+  for (let hdu = 0; hdu < 2 && offset + 80 <= buffer.byteLength; hdu++) {
     const { header, dataStart } = readHeader(view, offset);
     const bytes = dataByteLength(header);
     const xtension = headerString(header, "XTENSION").toUpperCase();
-    const extname = headerString(header, "EXTNAME").toUpperCase();
     const naxis = headerNumber(header, "NAXIS", 0);
     const bitpix = headerNumber(header, "BITPIX", 8);
     const compressed =
       header.get("ZIMAGE") === true ||
       headerString(header, "ZIMAGE").toUpperCase() === "T" ||
       xtension.includes("COMPRESSED");
-    if (compressed) throw new Error("Сжатый FITS не читается — нужен обычный SCI");
-    const isImage = hdu === 0 || xtension === "" || xtension.startsWith("IMAGE");
-    if (isImage && naxis >= 3 && (extname === "SCI" || extname === "")) {
+    if (hdu === 1) {
+      if (compressed) throw new Error("Сжатый FITS не читается — нужен обычный SCI");
+      if (naxis < 3) throw new Error("HDU 1 не трёхмерный куб");
       const n =
         headerNumber(header, "NAXIS1", 1) *
         headerNumber(header, "NAXIS2", 1) *
         headerNumber(header, "NAXIS3", 1);
       if (dataStart + bytes > buffer.byteLength) throw new Error("Файл обрезан на данных SCI");
-      const data = readValues(view, dataStart, n, bitpix);
-      const candidate = { header, data };
-      if (extname === "SCI") {
-        sci = candidate;
-        break;
-      }
-      if (!sci) sci = candidate;
+      sci = { header, data: readValues(view, dataStart, n, bitpix) };
+      break;
     }
     const block = 2880;
     const padded = Math.ceil(bytes / block) * block;
     offset = dataStart + padded;
   }
-  if (!sci) throw new Error("Нет куба SCI");
+  if (!sci) throw new Error("Нет куба в HDU 1");
   return cubeFromSci(sci.header, sci.data, filename, band, warnings);
 }
 

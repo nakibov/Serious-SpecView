@@ -15,7 +15,7 @@ export const Route = createRootRoute({
         name: "description",
         content: "Просмотр кубов JWST MIRI MRS, апертуры и сшитый спектр.",
       },
-      { name: "theme-color", content: "#14120f" },
+      { name: "theme-color", content: "#f6f3ee" },
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },

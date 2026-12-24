@@ -1,11 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { buildDemo, demoFluxJy } from "./demo.ts";
-import { classifyGap, umToWavenumber, wavenumberToUm } from "./scale.ts";
+import { classifyGap, transformY, umToWavenumber, wavenumberToUm } from "./scale.ts";
+import { parseCoordinate } from "./format.ts";
 import { stitchBands } from "./stitch.ts";
 import { cubeFromArrayBuffer } from "./fits.ts";
-import { extractAperture, spectrumForAperture } from "./extract.ts";
-import { pixelToSky, skyToPixel } from "./wcs.ts";
+import {
+  aperturePixelCount,
+  clearExtractionCache,
+  extractAperture,
+  spectrumForAperture,
+} from "./extract.ts";
+import { pixelToSky, skyRadiusToPixels, skyToPixel } from "./wcs.ts";
 import { spectrumFilename } from "./format.ts";
 import type { BandId } from "./types.ts";
 
@@ -24,20 +30,22 @@ describe("wcs", () => {
 });
 
 describe("stitch", () => {
-  it("scales only ch2-short by the overlap mean", () => {
+  it("keeps raw ch2-short flux and records the stitch wavelength", () => {
     const waveL = new Float64Array([7.4, 7.5, 7.6]);
     const waveS = new Float64Array([7.5, 7.6, 7.8]);
     const stitched = stitchBands([
       { band: "ch1-long", wave: waveL, flux: new Float64Array([4, 2, 2]) },
       { band: "ch2-short", wave: waveS, flux: new Float64Array([1, 1, 3]) },
     ]);
-    assert.equal(stitched.samples.length, 4);
+    // Last selected band is not ch4-long, so remote_x leaves the cut at len-1.
+    assert.equal(stitched.samples.length, 3);
     assert.equal(stitched.samples[0].wave, 7.4);
     assert.equal(stitched.samples[0].flux, 4);
-    assert.equal(stitched.ch2Scale, 2);
+    assert.equal(stitched.ch2Scale, 1);
     assert.equal(stitched.samples[1].band, "ch2-short");
-    assert.equal(stitched.samples[1].flux, 2);
-    assert.equal(stitched.samples[3].flux, 6);
+    assert.equal(stitched.samples[1].flux, 1);
+    assert.equal(stitched.samples[2].flux, 1);
+    assert.deepEqual(stitched.stitches, [{ wave: 7.5, left: "ch1-long", right: "ch2-short" }]);
   });
 
   it("cuts ch4-long at 28.629 μm", () => {
@@ -53,6 +61,96 @@ describe("stitch", () => {
       [28, 28.5],
     );
   });
+
+  it("drops the last sample when the cut condition never fires", () => {
+    const stitched = stitchBands([
+      {
+        band: "ch4-long",
+        wave: new Float64Array([28, 28.1, 28.2]),
+        flux: new Float64Array([1, 2, 3]),
+      },
+    ]);
+    assert.deepEqual(
+      stitched.samples.map((s) => s.wave),
+      [28, 28.1],
+    );
+  });
+
+  it("does not scale ch2-short when the overlap contains NaN or zero", () => {
+    const nanJoin = stitchBands([
+      {
+        band: "ch1-long",
+        wave: new Float64Array([7.4, 7.5, 7.6]),
+        flux: new Float64Array([4, Number.NaN, 2]),
+      },
+      {
+        band: "ch2-short",
+        wave: new Float64Array([7.5, 7.6, 7.8]),
+        flux: new Float64Array([1, 1, 3]),
+      },
+    ]);
+    assert.equal(nanJoin.ch2Scale, 1);
+    assert.equal(nanJoin.samples[1].flux, 1);
+
+    const zeroJoin = stitchBands([
+      {
+        band: "ch1-long",
+        wave: new Float64Array([7.4, 7.5, 7.6]),
+        flux: new Float64Array([4, 2, 2]),
+      },
+      {
+        band: "ch2-short",
+        wave: new Float64Array([7.5, 7.6, 7.8]),
+        flux: new Float64Array([0, 0, 3]),
+      },
+    ]);
+    assert.equal(zeroJoin.ch2Scale, 1);
+    assert.equal(zeroJoin.samples[1].flux, 0);
+  });
+
+  it("stitches a selected subset without scaling ch2-short", () => {
+    const bands = [
+      {
+        band: "ch1-short" as const,
+        wave: new Float64Array([5.0, 5.1, 5.2]),
+        flux: new Float64Array([1, 1, 1]),
+      },
+      {
+        band: "ch1-long" as const,
+        wave: new Float64Array([7.4, 7.5, 7.6]),
+        flux: new Float64Array([4, 2, 2]),
+      },
+      {
+        band: "ch2-short" as const,
+        wave: new Float64Array([7.5, 7.6, 7.8]),
+        flux: new Float64Array([1, 1, 3]),
+      },
+      {
+        band: "ch4-long" as const,
+        wave: new Float64Array([28.0, 28.5, 28.7]),
+        flux: new Float64Array([8, 8, 9]),
+      },
+    ];
+    const both = stitchBands(bands.filter((b) => b.band !== "ch4-long"));
+    assert.equal(both.ch2Scale, 1);
+    assert.equal(both.samples.find((s) => s.band === "ch2-short")?.flux, 1);
+    assert.deepEqual(
+      both.samples.map((s) => s.band),
+      ["ch1-short", "ch1-short", "ch1-long", "ch2-short", "ch2-short"],
+    );
+    assert.deepEqual(
+      both.stitches.map((s) => s.wave),
+      [7.4, 7.5],
+    );
+
+    const noJoin = stitchBands(bands.filter((b) => b.band === "ch2-short" || b.band === "ch4-long"));
+    assert.equal(noJoin.ch2Scale, 1);
+    assert.equal(noJoin.samples[0].flux, 1);
+    assert.deepEqual(
+      noJoin.samples.map((s) => s.wave),
+      [7.5, 7.6, 28.0, 28.5],
+    );
+  });
 });
 
 describe("scales", () => {
@@ -61,8 +159,20 @@ describe("scales", () => {
     assert.ok(Math.abs(wavenumberToUm(2000) - 5) < 1e-9);
     assert.equal(classifyGap(-1, "ln"), "nonpositive");
     assert.equal(classifyGap(0.2, "ln"), null);
-    assert.equal(classifyGap(2, "logit"), "logit");
+    assert.equal(classifyGap(-1, "log"), "nonpositive");
+    assert.equal(classifyGap(0, "log"), "nonpositive");
     assert.equal(classifyGap(Number.NaN, "linear"), "missing");
+    assert.equal(transformY(100, "log"), 2);
+    assert.equal(transformY(0, "log"), null);
+    assert.equal(transformY(-3, "log"), null);
+    assert.ok(Math.abs((transformY(Math.E, "ln") ?? 0) - 1) < 1e-12);
+  });
+
+  it("parses decimal and sexagesimal coordinates", () => {
+    assert.equal(parseCoordinate("303.607896"), 303.607896);
+    assert.equal(parseCoordinate("41,226134"), 41.226134);
+    assert.ok(Math.abs((parseCoordinate("20:14:25.894") ?? 0) - (20 + 14 / 60 + 25.894 / 3600)) < 1e-9);
+    assert.equal(parseCoordinate(""), null);
   });
 });
 
@@ -165,23 +275,120 @@ describe("fits", () => {
     assert.ok(Math.abs(flux[0] - expected) / expected < 1e-4);
     assert.ok(Math.abs(flux[1] - expected * 2) / (expected * 2) < 1e-4);
     assert.ok(Number.isNaN(flux[2]));
+    assert.equal(cube.pixarSr, 1e-13);
+    const rPix = skyRadiusToPixels(cube.wcs, center.ra, center.dec, 0.2);
+    assert.ok(Math.abs(rPix - 1.5384615387291238) < 1e-6, String(rPix));
+    assert.equal(aperturePixelCount(cube, { ra: center.ra, dec: center.dec, rOut: 0.2, rIn: 0 }), 9);
+
+    const withNeighbors = cubeFromArrayBuffer(both.buffer, "jw_miri_ch1-short_s3d.fits", []);
+    withNeighbors.data[0 * 25 + 2 * 5 + 1] = 10;
+    withNeighbors.data[0 * 25 + 2 * 5 + 3] = 20;
+    clearExtractionCache();
+    const neighborFlux = extractAperture(withNeighbors, {
+      ra: center.ra,
+      dec: center.dec,
+      rOut: 0.2,
+      rIn: 0,
+    });
+    const expectedNeighbors = 1030 * 1e6 * withNeighbors.pixarSr;
+    assert.ok(Math.abs(neighborFlux[0] - expectedNeighbors) / expectedNeighbors < 1e-4);
+  });
+
+  it("requires PIXAR_SR and reads the cube from HDU 1", () => {
+    const nx = 3;
+    const ny = 3;
+    const nwave = 2;
+    const data = new Float32Array(nx * ny * nwave);
+    const scale = 0.13 / 3600;
+    const sciCards = [
+      fitsCard("XTENSION", "IMAGE"),
+      fitsCard("BITPIX", -32),
+      fitsCard("NAXIS", 3),
+      fitsCard("NAXIS1", nx),
+      fitsCard("NAXIS2", ny),
+      fitsCard("NAXIS3", nwave),
+      fitsCard("PCOUNT", 0),
+      fitsCard("GCOUNT", 1),
+      fitsCard("EXTNAME", "SCI"),
+      fitsCard("CRPIX1", 2),
+      fitsCard("CRPIX2", 2),
+      fitsCard("CRVAL1", 10),
+      fitsCard("CRVAL2", 20),
+      fitsCard("CD1_1", -scale),
+      fitsCard("CD1_2", 0),
+      fitsCard("CD2_1", 0),
+      fitsCard("CD2_2", scale),
+      fitsCard("CRPIX3", 1),
+      fitsCard("CRVAL3", 5),
+      fitsCard("CDELT3", 0.2),
+      fitsCard("CUNIT3", "um"),
+    ];
+    const primary = fitsFile(
+      [fitsCard("SIMPLE", true), fitsCard("BITPIX", 8), fitsCard("NAXIS", 0), fitsCard("EXTEND", true)],
+      new Float32Array(),
+    );
+    const missing = fitsFile(sciCards, data);
+    const bothMissing = new Uint8Array(primary.byteLength + missing.byteLength);
+    bothMissing.set(new Uint8Array(primary), 0);
+    bothMissing.set(new Uint8Array(missing), primary.byteLength);
+    assert.throws(
+      () => cubeFromArrayBuffer(bothMissing.buffer, "jw_miri_ch1-short_s3d.fits", []),
+      /PIXAR_SR/,
+    );
+  });
+});
+
+describe("channels", () => {
+  it("stitches only the selected channels", () => {
+    const demo = buildDemo();
+    const onlyCh1 = spectrumForAperture(demo.cubes, demo.apertures[0], {
+      1: true,
+      2: false,
+      3: false,
+      4: false,
+    });
+    assert.ok(onlyCh1.samples.length > 0);
+    assert.ok(onlyCh1.samples.every((s) => s.band.startsWith("ch1-")));
+    assert.equal(onlyCh1.ch2Scale, 1);
+
+    const ch1ch4 = spectrumForAperture(demo.cubes, demo.apertures[0], {
+      1: true,
+      2: false,
+      3: false,
+      4: true,
+    });
+    assert.ok(ch1ch4.samples.some((s) => s.band.startsWith("ch1-")));
+    assert.ok(ch1ch4.samples.some((s) => s.band.startsWith("ch4-")));
+    assert.ok(ch1ch4.samples.every((s) => s.band.startsWith("ch1-") || s.band.startsWith("ch4-")));
+    assert.equal(ch1ch4.ch2Scale, 1);
+
+    const ch1ch2 = spectrumForAperture(demo.cubes, demo.apertures[0], {
+      1: true,
+      2: true,
+      3: false,
+      4: false,
+    });
+    assert.equal(ch1ch2.ch2Scale, 1);
+    assert.ok(ch1ch2.stitches.length > 0);
+    assert.ok(ch1ch2.samples.every((s) => s.band.startsWith("ch1-") || s.band.startsWith("ch2-")));
   });
 });
 
 describe("demo", () => {
-  it("recovers the planted ch2 scale and a positive continuum", () => {
+  it("keeps the unscaled continuum and a ch1/ch2 stitch", () => {
     const demo = buildDemo();
     const stitched = spectrumForAperture(
       demo.cubes,
       demo.apertures[0],
       { 1: true, 2: true, 3: false, 4: false },
     );
-    assert.ok(stitched.ch2Scale > 1.05 && stitched.ch2Scale < 1.3, String(stitched.ch2Scale));
+    assert.equal(stitched.ch2Scale, 1);
     const sample = stitched.samples.reduce((best, s) =>
       Math.abs(s.wave - 5.8) < Math.abs(best.wave - 5.8) ? s : best,
     );
     const model = demoFluxJy(5.8);
     assert.ok(sample.flux > model * 0.45 && sample.flux < model * 1.15, `${sample.flux} vs ${model}`);
+    assert.ok(stitched.stitches.some((mark) => mark.left.startsWith("ch1-") && mark.right.startsWith("ch2-")));
     assert.ok(stitched.samples.some((s) => s.wave > 9.5 && s.wave < 9.9 && s.flux < 0));
   });
 });

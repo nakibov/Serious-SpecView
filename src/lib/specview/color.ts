@@ -51,7 +51,7 @@ export type SliceView = {
   p95: number;
 };
 
-const HOLE: [number, number, number] = [42, 38, 32];
+const HOLE: [number, number, number] = [220, 216, 208];
 
 export function colorizeSlice(
   slice: Float32Array,

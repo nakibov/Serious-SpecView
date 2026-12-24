@@ -1,6 +1,6 @@
 import type { Aperture, BandSpectrum, Channels, Cube } from "./types.ts";
 import { bandChannel } from "./types.ts";
-import { plateScaleArcsec, separationArcsec, skyToPixel } from "./wcs.ts";
+import { plateScaleArcsec, skyRadiusToPixels, skyToPixel } from "./wcs.ts";
 import { stitchBands } from "./stitch.ts";
 import type { Stitched } from "./types.ts";
 
@@ -14,7 +14,24 @@ function cacheKey(cube: Cube, ap: Pick<Aperture, "ra" | "dec" | "rOut" | "rIn">)
   return `${cube.uid}|${ap.ra}|${ap.dec}|${ap.rOut}|${ap.rIn}`;
 }
 
-/** Sum of pixel centers inside the angular aperture, × 1e6 × PIXAR_SR → Jy. */
+function aperturePixels(
+  cube: Cube,
+  ap: Pick<Aperture, "ra" | "dec" | "rOut" | "rIn">,
+): number[] {
+  const center = skyToPixel(cube.wcs, ap.ra, ap.dec);
+  const rOut = skyRadiusToPixels(cube.wcs, ap.ra, ap.dec, ap.rOut);
+  const rIn = ap.rIn > 0 ? skyRadiusToPixels(cube.wcs, ap.ra, ap.dec, ap.rIn) : 0;
+  const inside: number[] = [];
+  for (let y = 0; y < cube.ny; y++) {
+    for (let x = 0; x < cube.nx; x++) {
+      const radius = Math.sqrt((y - center.y) ** 2 + (x - center.x) ** 2);
+      if (radius <= rOut && radius >= rIn) inside.push(y * cube.nx + x);
+    }
+  }
+  return inside;
+}
+
+/** Center-in-circle pixel mask, nansum of the aperture, × 1e6 × PIXAR_SR → Jy. */
 export function extractAperture(
   cube: Cube,
   ap: Pick<Aperture, "ra" | "dec" | "rOut" | "rIn">,
@@ -25,11 +42,7 @@ export function extractAperture(
 
   const flux = new Float64Array(cube.nwave);
   const nPix = cube.nx * cube.ny;
-  const inside: number[] = [];
-  for (let i = 0; i < nPix; i++) {
-    const r = separationArcsec(cube.ra[i], cube.dec[i], ap.ra, ap.dec);
-    if (r <= ap.rOut && r >= ap.rIn) inside.push(i);
-  }
+  const inside = aperturePixels(cube, ap);
   const scale = 1e6 * cube.pixarSr;
   for (let w = 0; w < cube.nwave; w++) {
     const base = w * nPix;
@@ -37,7 +50,7 @@ export function extractAperture(
     let any = false;
     for (const p of inside) {
       const v = cube.data[base + p];
-      if (Number.isFinite(v)) {
+      if (!Number.isNaN(v)) {
         sum += v;
         any = true;
       }
@@ -57,13 +70,7 @@ export function aperturePixelCount(
   cube: Cube,
   ap: Pick<Aperture, "ra" | "dec" | "rOut" | "rIn">,
 ): number {
-  let n = 0;
-  const nPix = cube.nx * cube.ny;
-  for (let i = 0; i < nPix; i++) {
-    const r = separationArcsec(cube.ra[i], cube.dec[i], ap.ra, ap.dec);
-    if (r <= ap.rOut && r >= ap.rIn) n++;
-  }
-  return n;
+  return aperturePixels(cube, ap).length;
 }
 
 export function nearestWaveIndex(wave: ArrayLike<number>, um: number): number {
@@ -127,8 +134,8 @@ export function apertureGeometry(
   return {
     x: p.x,
     y: p.y,
-    rOutPx: ap.rOut / scale,
-    rInPx: ap.rIn / scale,
+    rOutPx: skyRadiusToPixels(cube.wcs, ap.ra, ap.dec, ap.rOut),
+    rInPx: skyRadiusToPixels(cube.wcs, ap.ra, ap.dec, ap.rIn),
     scale,
   };
 }

@@ -1,4 +1,4 @@
-import type { Sample, YScale } from "./types.ts";
+import type { Sample, StitchMark, YScale } from "./types.ts";
 import { classifyGap, transformY } from "./scale.ts";
 import { formatTick, niceTicks } from "./format.ts";
 
@@ -7,6 +7,7 @@ export type SpectrumSeries = {
   label: string;
   samples: Sample[];
   selected: boolean;
+  stitches?: StitchMark[];
 };
 
 export type PlotBox = { l: number; r: number; t: number; b: number; w: number; h: number };
@@ -20,9 +21,9 @@ export type SpectrumFrame = {
 };
 
 const STYLES = [
-  { color: "#8a5a28", dash: [] as number[] },
+  { color: "#8a4b12", dash: [] as number[] },
   { color: "#1c1814", dash: [5, 4] },
-  { color: "#8a5a28", dash: [2, 3] },
+  { color: "#8a4b12", dash: [2, 3] },
   { color: "#1c1814", dash: [1, 3] },
 ];
 
@@ -78,7 +79,20 @@ function yRange(
 function yTitle(scale: YScale): string {
   if (scale === "linear") return "Плотность потока (Jy)";
   if (scale === "ln") return "ln(F / Jy)";
-  return "logit F = ln(F / (1 − F))";
+  return "log10(F / Jy)";
+}
+
+function stitchMarks(series: SpectrumSeries[]): StitchMark[] {
+  const selected = series.find((item) => item.selected) ?? series[0];
+  if (selected?.stitches && selected.stitches.length > 0) return selected.stitches;
+  const samples = selected?.samples ?? [];
+  const marks: StitchMark[] = [];
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i].band !== samples[i - 1].band) {
+      marks.push({ wave: samples[i].wave, left: samples[i - 1].band, right: samples[i].band });
+    }
+  }
+  return marks;
 }
 
 export function drawSpectrum(
@@ -90,6 +104,7 @@ export function drawSpectrum(
     series: SpectrumSeries[];
     yScale: YScale;
     xWindow: { xMin: number; xMax: number } | null;
+    yWindow?: { yMin: number; yMax: number } | null;
     hoverWave?: number | null;
     title?: string;
   },
@@ -103,10 +118,10 @@ export function drawSpectrum(
   if (!ctx) return null;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const paper = theme("--color-plot", "#f6f1e7");
+  const paper = theme("--color-plot", "#ffffff");
   const ink = theme("--color-ink", "#1c1814");
-  const brass = theme("--color-brass", "#e0a15a");
-  const muted = "#8a8175";
+  const brass = theme("--color-brass", "#9a5b1a");
+  const muted = theme("--color-muted", "#5c564c");
 
   ctx.fillStyle = paper;
   ctx.fillRect(0, 0, width, height);
@@ -136,7 +151,11 @@ export function drawSpectrum(
     xMin = full.xMin;
     xMax = full.xMax;
   }
-  const yr = yRange(opts.series, opts.yScale, xMin, xMax);
+  const autoY = yRange(opts.series, opts.yScale, xMin, xMax);
+  const yr =
+    opts.yWindow && opts.yWindow.yMax > opts.yWindow.yMin
+      ? { yMin: opts.yWindow.yMin, yMax: opts.yWindow.yMax }
+      : autoY;
 
   ctx.save();
   ctx.beginPath();
@@ -163,14 +182,13 @@ export function drawSpectrum(
         const x0 = xOf(left);
         const x1 = xOf(right);
         if (x1 < plot.l || x0 > plot.l + plot.w) continue;
-        if (gap === "nonpositive") ctx.fillStyle = "rgba(224, 161, 90, 0.38)";
-        else if (gap === "logit") ctx.fillStyle = "rgba(28, 24, 20, 0.12)";
+        if (gap === "nonpositive") ctx.fillStyle = "rgba(154, 91, 26, 0.16)";
         else ctx.fillStyle = "rgba(28, 24, 20, 0.06)";
         ctx.fillRect(x0, plot.t, Math.max(1, x1 - x0), plot.h);
       }
     }
 
-    ctx.strokeStyle = "rgba(28, 24, 20, 0.08)";
+    ctx.strokeStyle = "rgba(28, 24, 20, 0.12)";
     ctx.lineWidth = 1;
     for (const tick of niceTicks(xMin, xMax, 7)) {
       const x = xOf(tick);
@@ -195,6 +213,30 @@ export function drawSpectrum(
       ctx.stroke();
     }
 
+    const marks = stitchMarks(opts.series);
+    ctx.strokeStyle = "rgba(92, 86, 76, 0.55)";
+    ctx.fillStyle = muted;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
+    ctx.font = "10px 'Source Sans 3', sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    for (const mark of marks) {
+      if (mark.wave < xMin || mark.wave > xMax) continue;
+      const x = xOf(mark.wave);
+      ctx.beginPath();
+      ctx.moveTo(x, plot.t);
+      ctx.lineTo(x, plot.t + plot.h);
+      ctx.stroke();
+      const label = mark.right;
+      if (plot.w > 420 && x + 4 + ctx.measureText(label).width < plot.l + plot.w) {
+        ctx.setLineDash([]);
+        ctx.fillText(label, x + 4, plot.t + 4);
+        ctx.setLineDash([3, 4]);
+      }
+    }
+    ctx.setLineDash([]);
+
     const ordered = [...opts.series].sort((a, b) => Number(a.selected) - Number(b.selected));
     ordered.forEach((s, seriesIndex) => {
       const style = s.selected
@@ -207,19 +249,23 @@ export function drawSpectrum(
       let pen = false;
       const samples = s.samples;
       for (let i = 0; i < samples.length; i++) {
+        if (i > 0 && samples[i].band !== samples[i - 1].band) pen = false;
         const yv = transformY(samples[i].flux, opts.yScale);
         if (yv === null) {
           pen = false;
           continue;
         }
-        const prevW = i > 0 ? samples[i - 1].wave : samples[i].wave;
-        const nextW = i + 1 < samples.length ? samples[i + 1].wave : samples[i].wave;
-        const left =
-          i === 0 ? samples[i].wave - (nextW - samples[i].wave) / 2 : (prevW + samples[i].wave) / 2;
-        const right =
-          i === samples.length - 1
-            ? samples[i].wave + (samples[i].wave - prevW) / 2
-            : (samples[i].wave + nextW) / 2;
+        const samePrev = i > 0 && samples[i - 1].band === samples[i].band;
+        const sameNext = i + 1 < samples.length && samples[i + 1].band === samples[i].band;
+        const prevW = samePrev ? samples[i - 1].wave : samples[i].wave;
+        const nextW = sameNext ? samples[i + 1].wave : samples[i].wave;
+        const step = sameNext
+          ? (nextW - samples[i].wave) / 2
+          : samePrev
+            ? (samples[i].wave - prevW) / 2
+            : 0;
+        const left = samePrev ? (prevW + samples[i].wave) / 2 : samples[i].wave - step;
+        const right = sameNext ? (samples[i].wave + nextW) / 2 : samples[i].wave + step;
         const y = yOf(yv);
         const x0 = xOf(left);
         const x1 = xOf(right);
@@ -292,20 +338,14 @@ export function drawSpectrum(
     const why =
       opts.yScale === "linear"
         ? "В окне нет чисел"
-        : opts.yScale === "ln"
-          ? "Нет положительных отсчётов — латунная заливка это пропуски"
-          : "Нет отсчётов в (0, 1) — logit определён только там";
+        : "Нет положительных отсчётов — заливка отмечает пропуски";
     ctx.fillText(why, plot.l + 12, plot.t + 12);
   } else if (opts.yScale !== "linear") {
     ctx.fillStyle = ink;
     ctx.font = "12px 'Source Sans 3', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText(
-      opts.yScale === "ln" ? "заливка — F ≤ 0, пропуск" : "заливка — пропуск logit",
-      plot.l + 8,
-      plot.t + 6,
-    );
+    ctx.fillText("заливка — F ≤ 0, пропуск", plot.l + 8, plot.t + plot.h - 16);
   }
 
   if (opts.title) {
